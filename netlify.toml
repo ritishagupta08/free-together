@@ -1,0 +1,9 @@
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+# Lets the page keep calling /api/parse, same as on Vercel
+[[redirects]]
+  from = "/api/parse"
+  to = "/.netlify/functions/parse"
+  status = 200

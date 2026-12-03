@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Free Together: find common free time</title>
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#dcdde4;--acc:#2f6fed;--busy:#f08a8a;--free:#35b36b;--part:#d9efe2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15161a;--card:#202127;--ink:#f1f1f3;--mute:#9a9aa3;--line:#33343c;--acc:#6b9bff;--busy:#c0504f;--free:#2fa863;--part:#2a3b31;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15161a;--card:#202127;--ink:#f1f1f3;--mute:#9a9aa3;--line:#33343c;--acc:#6b9bff;--busy:#c0504f;--free:#2fa863;--part:#2a3b31;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:16px}
+h1{margin:.2em 0;font-size:1.7rem}h2{font-size:1.15rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.muted{color:var(--mute);font-size:.9rem}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button,select,input{font:inherit;color:var(--ink)}
+button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+input,select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+input[type=number]{width:64px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:430px;user-select:none;-webkit-user-select:none}
+th{font-weight:600;font-size:.8rem;color:var(--mute);padding:3px}
+th.t{text-align:right;padding-right:8px;width:62px;white-space:nowrap;font-weight:400}
+td{height:20px;border:1px solid var(--line);text-align:center;font-size:.7rem;color:var(--mute)}
+td.cell{cursor:pointer;touch-action:none}
+td.busy{background:var(--busy)}
+td.all{background:var(--free);color:#fff}
+td.some{background:var(--part)}
+.slot{display:flex;justify-content:space-between;gap:8px;border:1px solid var(--line);border-left:6px solid var(--free);border-radius:10px;padding:8px 12px;margin:8px 0}
+.slot.best{background:var(--part)}
+.pill{display:inline-block;border-radius:99px;padding:1px 10px;background:var(--line);font-size:.8rem}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<h1>🗓️ Free Together</h1>
+<div class="muted">Mark each student’s busy times, and see when everyone is free at once.</div>
+
+<div class="card">
+  <h2>1. Settings</h2>
+  <div class="row" id="days"></div>
+  <div class="row">
+    <label>From <input id="from" type="number" min="0" max="23"></label>
+    <label>to <input id="to" type="number" min="1" max="24"></label>
+    <span class="muted">o’clock</span>
+    <label style="margin-left:12px">Shortest slot worth showing
+      <select id="min"><option value="30">30 min</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option></select></label>
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. Each student’s timetable</h2>
+  <div class="row" id="tabs"></div>
+  <div class="row" id="rename"></div>
+  <div class="muted">Click or drag over the grid to mark <b>busy</b> times (red). Click a red cell to free it.</div>
+  <div class="row">
+    <b>Quick add class:</b>
+    <select id="cd"></select>
+    <input id="cs" type="time" value="09:00"> to <input id="ce" type="time" value="10:00">
+    <button id="ca">Add</button>
+    <button id="cl">Clear this student</button>
+    <button id="ex">Load example</button>
+  </div>
+  <div class="row">
+    <button class="pri" id="up">📷 Upload timetable image for this student</button>
+    <input id="uf" type="file" accept="image/*" hidden>
+    <span id="ust" class="muted"></span>
+  </div>
+  <div class="scroll" id="ed"></div>
+</div>
+
+<div class="card">
+  <h2>3. When everyone is free</h2>
+  <div id="res"></div>
+  <div class="row"><button class="pri" id="cp">Copy these slots</button><span id="cpm" class="muted"></span></div>
+  <h2 style="margin-top:14px">Overlap map</h2>
+  <div class="muted leg">Green = everyone free<i style="background:var(--part)"></i>Some free (number shown)<i style="background:var(--busy)"></i>Nobody free</div>
+  <div class="scroll" id="map"></div>
+</div>
+</main>
+
+<script>
+var DN=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],ORDER=[1,2,3,4,5,6,0];
+var st={students:[{n:"Student 1",b:{}},{n:"Student 2",b:{}}],act:0,days:[1,2,3,4,5],from:8,to:18,min:60};
+var $=function(i){return document.getElementById(i)};
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function saveS(){try{localStorage.setItem("freetogether",JSON.stringify(st))}catch(e){}}
+function loadS(){try{var x=JSON.parse(localStorage.getItem("freetogether"));if(x&&x.students&&x.students.length>=2)st=x}catch(e){}}
+function tm(m){var h=Math.floor(m/60),mi=m%60,ap=h%24>=12?"PM":"AM";return ((h%12)||12)+":"+(mi<10?"0":"")+mi+" "+ap}
+function dur(m){var h=Math.floor(m/60),r=m%60;return (h?h+" h ":"")+(r?r+" min":"")}
+function key(d,s){return d+"-"+s}
+function visDays(){return ORDER.filter(function(d){return st.days.indexOf(d)>-1})}
+function slotsRange(){var a=[];for(var s=st.from*2;s<st.to*2;s++)a.push(s);return a}
+
+function renderSettings(){
+  $("days").innerHTML=ORDER.map(function(d){return '<button class="'+(st.days.indexOf(d)>-1?'on':'')+'" data-day="'+d+'">'+DN[d]+'</button>'}).join("");
+  $("from").value=st.from;$("to").value=st.to;$("min").value=st.min;
+  $("cd").innerHTML=ORDER.map(function(d){return '<option value="'+d+'">'+DN[d]+'</option>'}).join("");
+}
+function renderTabs(){
+  $("tabs").innerHTML=st.students.map(function(x,i){return '<button class="'+(i===st.act?'on':'')+'" data-t="'+i+'">'+esc(x.n)+'</button>'}).join("")+'<button data-add="1">+ Add student</button>';
+  $("rename").innerHTML='<label>Name <input id="nm" value="'+esc(st.students[st.act].n)+'" maxlength="24"></label>'+(st.students.length>2?'<button data-rm="1">Remove this student</button>':'');
+}
+function gridHTML(cellFn,cls){
+  var ds=visDays(),h='<table><thead><tr><th></th>'+ds.map(function(d){return '<th>'+DN[d]+'</th>'}).join("")+'</tr></thead><tbody>';
+  slotsRange().forEach(function(s){
+    h+='<tr><th class="t">'+(s%2===0?tm(s*30):'')+'</th>';
+    ds.forEach(function(d){h+=cellFn(d,s)});
+    h+='</tr>';
+  });
+  return h+'</tbody></table>';
+}
+function renderEditor(){
+  var b=st.students[st.act].b;
+  $("ed").innerHTML=gridHTML(function(d,s){return '<td class="cell'+(b[key(d,s)]?' busy':'')+'" data-d="'+d+'" data-s="'+s+'"></td>'});
+}
+function freeCount(d,s){var k=key(d,s);return st.students.filter(function(x){return !x.b[k]}).length}
+function renderResults(){
+  var n=st.students.length,out=[],ds=visDays();
+  ds.forEach(function(d){
+    var run=null;
+    slotsRange().concat([-1]).forEach(function(s){
+      var ok=s>=0&&freeCount(d,s)===n;
+      if(ok&&!run)run={d:d,a:s,z:s+1};
+      else if(ok)run.z=s+1;
+      else if(run){if((run.z-run.a)*30>=st.min)out.push(run);run=null}
+    });
+  });
+  var best=0;out.forEach(function(r){if(r.z-r.a>best)best=r.z-r.a});
+  window._txt=out.map(function(r){return DN[r.d]+" "+tm(r.a*30)+" - "+tm(r.z*30)+" ("+dur((r.z-r.a)*30)+")"}).join("\n");
+  $("res").innerHTML=out.length?
+    '<div class="muted">'+out.length+' slot'+(out.length>1?'s':'')+' when all '+n+' students are free ('+st.students.map(function(x){return esc(x.n)}).join(", ")+'):</div>'+
+    out.map(function(r){var l=(r.z-r.a)*30;return '<div class="slot'+(r.z-r.a===best?' best':'')+'"><span><b>'+DN[r.d]+'</b> · '+tm(r.a*30)+' – '+tm(r.z*30)+'</span><span><span class="pill">'+dur(l)+'</span>'+(r.z-r.a===best?' ⭐ longest':'')+'</span></div>'}).join(""):
+    '<p><b>No common free slot of at least '+dur(st.min)+'.</b></p><div class="muted">Try a shorter minimum, widen the hours, add another day, or check the overlap map for near-misses.</div>';
+  $("map").innerHTML=gridHTML(function(d,s){
+    var f=freeCount(d,s);
+    return f===n?'<td class="all">✓</td>':f===0?'<td class="busy"></td>':'<td class="some">'+f+'</td>';
+  });
+}
+function renderAll(){renderSettings();renderTabs();renderEditor();renderResults()}
+
+/* painting */
+var mode=null;
+function paint(td){
+  var b=st.students[st.act].b,k=key(td.dataset.d,td.dataset.s);
+  if(mode)b[k]=1;else delete b[k];
+  td.classList.toggle("busy",mode);
+}
+$("ed").addEventListener("pointerdown",function(e){
+  var td=e.target.closest&&e.target.closest(".cell");if(!td)return;
+  e.preventDefault();mode=!st.students[st.act].b[key(td.dataset.d,td.dataset.s)];paint(td);
+});
+$("ed").addEventListener("pointermove",function(e){
+  if(mode===null)return;
+  var el=document.elementFromPoint(e.clientX,e.clientY),td=el&&el.closest&&el.closest(".cell");
+  if(td)paint(td);
+});
+addEventListener("pointerup",function(){if(mode!==null){mode=null;saveS();renderResults()}});
+
+/* controls */
+$("days").onclick=function(e){
+  var d=e.target.getAttribute("data-day");if(d===null)return;d=+d;
+  var i=st.days.indexOf(d);
+  if(i>-1){if(st.days.length>1)st.days.splice(i,1)}else st.days.push(d);
+  saveS();renderAll();
+};
+$("from").onchange=function(){var v=Math.max(0,Math.min(23,+this.value||0));st.from=v;if(st.to<=v)st.to=v+1;saveS();renderAll()};
+$("to").onchange=function(){var v=Math.max(1,Math.min(24,+this.value||1));st.to=v;if(st.from>=v)st.from=v-1;saveS();renderAll()};
+$("min").onchange=function(){st.min=+this.value;saveS();renderResults()};
+$("tabs").onclick=function(e){
+  var t=e.target.getAttribute("data-t");
+  if(t!==null){st.act=+t;renderTabs();renderEditor()}
+  else if(e.target.getAttribute("data-add")){st.students.push({n:"Student "+(st.students.length+1),b:{}});st.act=st.students.length-1;saveS();renderAll()}
+};
+$("rename").onclick=function(e){
+  if(e.target.getAttribute("data-rm")&&st.students.length>2){st.students.splice(st.act,1);st.act=0;saveS();renderAll()}
+};
+$("rename").oninput=function(e){
+  if(e.target.id==="nm"){st.students[st.act].n=e.target.value||"Student "+(st.act+1);saveS();renderResults();
+    var b=$("tabs").children[st.act];if(b)b.textContent=st.students[st.act].n}
+};
+function toH(v){var p=v.split(":");return Math.round((+p[0]+ +p[1]/60)*2)/2}
+$("ca").onclick=function(){
+  var a=toH($("cs").value),z=toH($("ce").value),d=$("cd").value,b=st.students[st.act].b;
+  if(!(z>a))return alert("The end time must be after the start time.");
+  for(var s=a*2;s<z*2;s++)b[key(d,s)]=1;
+  saveS();renderEditor();renderResults();
+};
+$("cl").onclick=function(){st.students[st.act].b={};saveS();renderEditor();renderResults()};
+function addC(b,d,a,z){for(var s=a*2;s<z*2;s++)b[key(d,s)]=1}
+$("ex").onclick=function(){
+  var A={},R={};
+  [[1,9,11],[1,14,16],[2,10,12],[3,9,12],[3,13,15],[4,11,13],[5,9,10],[5,14,17]].forEach(function(x){addC(A,x[0],x[1],x[2])});
+  [[1,10,12],[2,9,11],[2,14,16],[3,11,13],[4,9,11],[4,14,16],[5,10,12]].forEach(function(x){addC(R,x[0],x[1],x[2])});
+  st.students=[{n:"Asha",b:A},{n:"Ravi",b:R}];st.act=0;st.days=[1,2,3,4,5];st.from=8;st.to=18;
+  saveS();renderAll();
+};
+$("cp").onclick=function(){
+  var m=$("cpm"),t=window._txt||"No common free slots.";
+  try{navigator.clipboard.writeText(t).then(function(){m.textContent="Copied ✅"},function(){m.textContent="Copy blocked, select the slots above instead."})}
+  catch(e){m.textContent="Copy blocked, select the slots above instead."}
+};
+/* ---------- timetable image upload ---------- */
+function shrink(file){
+  return new Promise(function(ok,bad){
+    var img=new Image(),u=URL.createObjectURL(file);
+    img.onload=function(){
+      var k=Math.min(1,1800/Math.max(img.width,img.height)),c=document.createElement("canvas");
+      c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+      var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.85).split(",")[1]);
+    };
+    img.onerror=function(){bad(new Error("That file isn’t a readable image."))};
+    img.src=u;
+  });
+}
+function hm(t){var p=String(t).split(":");return +p[0]+(+p[1]||0)/60}
+function applyParsed(list){
+  var b=st.students[st.act].b,n=0,lo=24,hi=0,low=DN.map(function(x){return x.toLowerCase()});
+  list.forEach(function(x){
+    var d=low.indexOf(String(x.day||"").slice(0,3).toLowerCase()),a=hm(x.start),z=hm(x.end);
+    if(d<0||isNaN(a)||isNaN(z)||z<=a||a<0||z>24)return;
+    a=Math.floor(a*2)/2;z=Math.ceil(z*2)/2;
+    for(var s=a*2;s<z*2;s++)b[key(d,s)]=1;
+    if(st.days.indexOf(d)<0)st.days.push(d);
+    lo=Math.min(lo,a);hi=Math.max(hi,z);n++;
+  });
+  if(n){st.from=Math.max(0,Math.min(st.from,Math.floor(lo)));st.to=Math.min(24,Math.max(st.to,Math.ceil(hi)))}
+  return n;
+}
+$("up").onclick=function(){$("uf").click()};
+$("uf").onchange=async function(){
+  var f=this.files[0];this.value="";if(!f)return;
+  var u=$("ust");u.textContent="Reading the timetable…";$("up").disabled=true;
+  try{
+    var data=await shrink(f);
+    var r=await fetch("/api/parse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({image:data})});
+    var j=await r.json().catch(function(){return {}});
+    if(!r.ok)throw new Error(j.error||"The reading service isn’t set up yet (see the README).");
+    var n=applyParsed(j.classes||[]);
+    saveS();renderAll();
+    u.textContent=n?"Added "+n+" class"+(n>1?"es":"")+" for "+st.students[st.act].n+". Please check the grid: AI can misread a timetable.":"No classes were found in that image. Try a clearer photo.";
+  }catch(e){u.textContent="Couldn’t read that image: "+e.message}
+  $("up").disabled=false;
+};
+loadS();renderAll();
+</script>
+</body>
+</html>
